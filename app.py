@@ -22,7 +22,6 @@ DEFAULT_CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vQwCe2ojZU0gG
 
 # ============================================================
 # ФИКСИРОВАННАЯ ЦВЕТОВАЯ ПАЛИТРА ПЛОЩАДОК
-# ВАЖНО: Названия должны точно совпадать с данными (включая пробелы)
 # ============================================================
 PLATFORM_COLORS = {
     # Ламода — неоновые
@@ -120,7 +119,7 @@ def load_data(url):
         df["platform"] = df["platform"].astype(str).str.strip()
         df = df[df["platform"] != "nan"]
         
-        # ИСПРАВЛЕНИЕ: Исключаем нули при расчете личного производства сотрудника
+        # ИСПРАВЛЕНИЕ 1: При первичной агрегации игнорируем нули
         # x[x > 0] берет только положительные значения. Если их нет -> 0.0
         df_agg = df.groupby(["date", "login", "platform"], as_index=False).agg(
             sum=("sum", "sum"),
@@ -252,7 +251,7 @@ total_sum = df_filtered["sum"].sum()
 total_employees = df_filtered["login"].nunique()
 total_records = len(df_filtered)
 
-# ИСПРАВЛЕНИЕ: Расчет среднего производства через группировку по сотрудникам
+# ИСПРАВЛЕНИЕ 2: Расчет среднего через группировку по сотрудникам
 # Это дает тот же результат, что и AVERAGE в Excel по уникальным логинам
 avg_production = 0.0
 if total_employees > 0:
@@ -269,9 +268,11 @@ st.markdown("---")
 # ============================================================
 st.subheader("🏢 Средний производ по площадкам")
 
-# ИСПРАВЛЕНИЕ: Сначала средний % по сотруднику, потом по площадке
+# ИСПРАВЛЕНИЕ 3: Двухэтапная агрегация
+# 1. Средний % по сотруднику (уже очищен от нулей в load_data)
 employee_avg = df_filtered.groupby(["platform", "login"])["production"].mean().reset_index()
 
+# 2. Среднее по площадке (усреднение личных показателей сотрудников)
 platform_stats = employee_avg.groupby("platform").agg(
     avg_production=("production", "mean"),
     employees=("login", "nunique")
@@ -302,8 +303,8 @@ st.plotly_chart(fig_platform, use_container_width=True)
 # ============================================================
 st.subheader("📅 Динамика среднего производства по дням")
 
-# ИСПРАВЛЕНИЕ: Явная двухэтапная агрегация для исключения влияния объема транзакций
-# 1. Средний % каждого сотрудника в каждый день (уже очищен от нулей на этапе load_data)
+# ИСПРАВЛЕНИЕ 4: Двухэтапная агрегация для исключения влияния объема транзакций
+# 1. Средний % каждого сотрудника в каждый день
 emp_daily = df_filtered.groupby(["date", "platform", "login"])["production"].mean().reset_index()
 # 2. Среднее по площадке (усреднение личных показателей сотрудников)
 daily_platform = emp_daily.groupby(["date", "platform"])["production"].mean().reset_index()
