@@ -26,15 +26,15 @@ DEFAULT_CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vQwCe2ojZU0gG
 # ============================================================
 PLATFORM_COLORS = {
     # Ламода — неоновые
-    "Ламода Быково ":     "#00BFFF",   # ⚡ Electric Blue
-    "Ламода Софьино ":    "#FF1493",   # 💖 Deep Pink
+    "Ламода Быково ":     "#00BFFF",   # ⚡ Electric Blue (яркий голубой)
+    "Ламода Софьино ":    "#FF1493",   # 💖 Deep Pink (неоновый розовый)
     # Яндекс площадки — неоновые
-    "Софьино ":           "#1E90FF",   # 🔵 Dodger Blue
-    "Дзержинский ":       "#FF4500",   # 🔴 Orange Red
-    "Тарный ":            "#32CD32",   # 🟢 Lime Green
-    "Кувекино ":          "#FFA500",   # 🟠 Orange
-    "Домодедово ":        "#B026FF",   # 🟣 Neon Purple
-    "Грибки ":            "#00CED1",   # 🩵 Dark Turquoise
+    "Софьино ":           "#1E90FF",   # 🔵 Dodger Blue (электрик)
+    "Дзержинский ":       "#FF4500",   # 🔴 Orange Red (яркий коралл)
+    "Тарный ":            "#32CD32",   # 🟢 Lime Green (неоновый зелёный)
+    "Кувекино ":          "#FFA500",   # 🟠 Orange (насыщенный оранжевый)
+    "Домодедово ":        "#B026FF",   # 🟣 Neon Purple (неоновый фиолетовый)
+    "Грибки ":            "#00CED1",   # 🩵 Dark Turquoise (яркая бирюза)
 }
 
 # ============================================================
@@ -90,7 +90,7 @@ def clean_number(val):
         return 0.0
 
 # ============================================================
-# ФУНКЦИЯ ЗАГРУЗКИ И АГРЕГАЦИИ ДАННЫХ
+# ФУНКЦИЯ ЗАГРУЗКИ ДАННЫХ
 # ============================================================
 @st.cache_data(ttl=300)
 def load_data(url):
@@ -120,7 +120,7 @@ def load_data(url):
         df["platform"] = df["platform"].astype(str).str.strip()
         df = df[df["platform"] != "nan"]
         
-        # ИСПРАВЛЕНИЕ 1: Исключаем нули при расчете личного производства сотрудника
+        # ИСПРАВЛЕНИЕ: Исключаем нули при расчете личного производства сотрудника
         # x[x > 0] берет только положительные значения. Если их нет -> 0.0
         df_agg = df.groupby(["date", "login", "platform"], as_index=False).agg(
             sum=("sum", "sum"),
@@ -252,8 +252,8 @@ total_sum = df_filtered["sum"].sum()
 total_employees = df_filtered["login"].nunique()
 total_records = len(df_filtered)
 
-# ИСПРАВЛЕНИЕ 2: Средний производ считаем через группировку по логину
-# Это исключает влияние разного кол-ва строк на человека и дает результат как в Excel
+# ИСПРАВЛЕНИЕ: Расчет среднего производства через группировку по сотрудникам
+# Это дает тот же результат, что и AVERAGE в Excel по уникальным логинам
 avg_production = 0.0
 if total_employees > 0:
     avg_production = df_filtered.groupby("login")["production"].mean().mean()
@@ -269,7 +269,7 @@ st.markdown("---")
 # ============================================================
 st.subheader("🏢 Средний производ по площадкам")
 
-# ИСПРАВЛЕНИЕ 3: Сначала средний % по сотруднику, потом по площадке
+# ИСПРАВЛЕНИЕ: Сначала средний % по сотруднику, потом по площадке
 employee_avg = df_filtered.groupby(["platform", "login"])["production"].mean().reset_index()
 
 platform_stats = employee_avg.groupby("platform").agg(
@@ -291,7 +291,7 @@ fig_platform = px.bar(
     color="platform",
     text="avg_production_pct",
     title="Средний производ по площадкам (%)",
-    color_discrete_map=PLATFORM_COLORS  # Теперь цвета подхватятся корректно
+    color_discrete_map=PLATFORM_COLORS
 )
 fig_platform.update_traces(texttemplate="%{text:.1f}%", textposition="outside")
 fig_platform.update_layout(showlegend=False, height=400, xaxis_title="Производ (%)")
@@ -302,7 +302,7 @@ st.plotly_chart(fig_platform, use_container_width=True)
 # ============================================================
 st.subheader("📅 Динамика среднего производства по дням")
 
-# ИСПРАВЛЕНИЕ 4: Явная двухэтапная агрегация для исключения влияния объема транзакций
+# ИСПРАВЛЕНИЕ: Явная двухэтапная агрегация для исключения влияния объема транзакций
 # 1. Средний % каждого сотрудника в каждый день (уже очищен от нулей на этапе load_data)
 emp_daily = df_filtered.groupby(["date", "platform", "login"])["production"].mean().reset_index()
 # 2. Среднее по площадке (усреднение личных показателей сотрудников)
