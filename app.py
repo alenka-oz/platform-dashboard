@@ -17,6 +17,7 @@ st.markdown("---")
 
 # ============================================================
 # ВШИТАЯ ССЫЛКА НА ДАННЫЕ
+# УБЕДИТЕСЬ, ЧТО ЭТО ССЫЛКА НА ВАШУ ОБНОВЛЕННУЮ ТАБЛИЦУ
 # ============================================================
 DEFAULT_CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vQwCe2ojZU0gGMQ3U1ob4YDxhZW16FTeuOUCSOEj7jCDyTb6TyVTm21wwrWE62MWgr50Bglz4Ixw3E8/pub?output=csv"
 
@@ -92,9 +93,11 @@ def clean_number(val):
         return 0.0
 
 # ============================================================
-# ФУНКЦИЯ ЗАГРУЗКИ ДАННЫХ (УПРОЩЕННАЯ ДЛЯ ЧИСТЫХ ДАННЫХ)
+# ФУНКЦИЯ ЗАГРУЗКИ ДАННЫХ (МАКСИМАЛЬНО ПРОСТАЯ)
+# Так как данные уже агрегированы, мы просто читаем и чистим их.
+# Никаких groupby при загрузке!
 # ============================================================
-@st.cache_data(ttl=300)
+@st.cache_data(ttl=60)  # Кэш на 1 минуту, чтобы быстрее обновлялось после ваших правок
 def load_data(url):
     try:
         df = pd.read_csv(url, encoding='utf-8', sep=None, engine='python')
@@ -115,7 +118,7 @@ def load_data(url):
             df.columns = ["date", "login", "sum", "production", "platform"]
         else:
             st.error(f"Недостаточно колонок: {len(df.columns)}")
-            return None, None
+            return None
             
         df["date"] = df["date"].apply(parse_date)
         df = df.dropna(subset=["date"])
@@ -124,28 +127,31 @@ def load_data(url):
         df["platform"] = df["platform"].astype(str).str.strip()
         df = df[df["platform"] != "nan"]
         
-        # ВАЖНО: Мы НЕ делаем groupby здесь, так как данные уже агрегированы
-        # Одна строка = один сотрудник за один день
+        # ВАЖНО: Мы НЕ делаем groupby здесь. Данные уже готовы.
+        # Одна строка = один сотрудник за один день.
         
-        return df, df.copy()
+        return df
         
     except Exception as e:
         st.error(f"Ошибка загрузки: {e}")
         import traceback
         st.code(traceback.format_exc())
-        return None, None
+        return None
 
 # ============================================================
 # ЗАГРУЗКА ДАННЫХ
 # ============================================================
-df_raw, df_agg = load_data(DEFAULT_CSV_URL)
+df_raw = load_data(DEFAULT_CSV_URL)
 
-if df_raw is None or df_agg is None:
+if df_raw is None:
     st.error("Не удалось загрузить данные")
     st.stop()
 
+# Создаём копию для фильтрации
+df = df_raw.copy()
+
 # Создаём карту цветов на основе реальных данных + фолбэк
-ALL_PLATFORMS = sorted(df_agg["platform"].unique())
+ALL_PLATFORMS = sorted(df["platform"].unique())
 FALLBACK_PALETTE = [
     "#34495E", "#95A5A6", "#D35400", "#16A085", 
     "#C0392B", "#2980B9", "#E67E22", "#1ABC9C"
@@ -156,22 +162,18 @@ for i, p in enumerate(ALL_PLATFORMS):
 
 # ============================================================
 # КОРРЕКТИРОВКА ДАННЫХ ПО ЛАМОДЕ (×2)
-# Данные по Ламоде загружены с коэффициентом 0.5,
-# поэтому умножаем суммы на 2. Производ не трогаем.
+# Только сумма, производство не трогаем!
 # ============================================================
 LAMODA_PLATFORMS = ["Ламода Софьино", "Ламода Быково"]
 CORRECTION_FACTOR = 2.0
-mask_raw = df_raw["platform"].isin(LAMODA_PLATFORMS)
-df_raw.loc[mask_raw, "sum"] = df_raw.loc[mask_raw, "sum"] * CORRECTION_FACTOR
-
-mask_agg = df_agg["platform"].isin(LAMODA_PLATFORMS)
-df_agg.loc[mask_agg, "sum"] = df_agg.loc[mask_agg, "sum"] * CORRECTION_FACTOR
+mask_lamoda = df["platform"].isin(LAMODA_PLATFORMS)
+df.loc[mask_lamoda, "sum"] = df.loc[mask_lamoda, "sum"] * CORRECTION_FACTOR
 
 # ============================================================
 # ПРОВЕРКА ДАТ
 # ============================================================
-min_date = df_agg["date"].min()
-max_date = df_agg["date"].max()
+min_date = df["date"].min()
+max_date = df["date"].max()
 if pd.isna(min_date) or pd.isna(max_date):
     st.error("❌ Не удалось определить диапазон дат.")
     st.stop()
@@ -216,14 +218,14 @@ if len(selected_dates) == 2:
 else:
     start_date, end_date = min_date, max_date
 
-all_platforms = sorted(df_agg["platform"].unique())
+all_platforms = sorted(df["platform"].unique())
 selected_platforms = st.sidebar.multiselect(
     "🏢 Площадка:",
     options=all_platforms,
     default=all_platforms
 )
 
-all_logins = sorted(df_agg["login"].unique())
+all_logins = sorted(df["login"].unique())
 search_login = st.sidebar.text_input("🔎 Поиск сотрудника:", "")
 if search_login:
     filtered_logins = [l for l in all_logins if search_login.lower() in l.lower()]
@@ -236,11 +238,12 @@ selected_logins = st.sidebar.multiselect(
     default=filtered_logins
 )
 
-df_filtered = df_agg[
-    (df_agg["date"] >= pd.to_datetime(start_date)) &
-    (df_agg["date"] <= pd.to_datetime(end_date)) &
-    (df_agg["platform"].isin(selected_platforms)) &
-    (df_agg["login"].isin(selected_logins))
+# Применяем фильтры
+df_filtered = df[
+    (df["date"] >= pd.to_datetime(start_date)) &
+    (df["date"] <= pd.to_datetime(end_date)) &
+    (df["platform"].isin(selected_platforms)) &
+    (df["login"].isin(selected_logins))
 ].copy()
 
 st.sidebar.success(f"✅ Записей: {len(df_filtered)}")
@@ -255,7 +258,8 @@ total_sum = df_filtered["sum"].sum()
 total_employees = df_filtered["login"].nunique()
 total_records = len(df_filtered)
 
-# Прямой расчет среднего по уникальным сотрудникам (так как данные уже агрегированы)
+# Прямой расчет среднего по уникальным сотрудникам
+# Так как данные агрегированы, mean() по login даст точный результат как в Excel
 avg_production = 0.0
 if total_employees > 0:
     avg_production = df_filtered.groupby("login")["production"].mean().mean()
@@ -271,7 +275,7 @@ st.markdown("---")
 # ============================================================
 st.subheader("🏢 Средний производ по площадкам")
 
-# Прямой расчет среднего по площадке (данные уже агрегированы в load_data)
+# Прямой расчет среднего по площадке
 platform_stats = df_filtered.groupby("platform").agg(
     avg_production=("production", "mean"),
     employees=("login", "nunique"),
@@ -527,4 +531,4 @@ with st.expander("Показать все данные"):
 # ФУТЕР
 # ============================================================
 st.markdown("---")
-st.caption("Дашборд обновляется автоматически при изменении данных в Google Таблице (кэш 5 минут).")
+st.caption("Дашборд обновляется автоматически при изменении данных в Google Таблице (кэш 1 минута).")
