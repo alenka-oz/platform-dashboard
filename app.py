@@ -16,10 +16,9 @@ st.title("📊 Дашборд по площадкам и сотрудникам"
 st.markdown("---")
 
 # ============================================================
-# ВШИТАЯ ССЫЛКА НА ДАННЫЕ
+# ВШИТАЯ ССЫЛКА НА ДАННЫЕ (ВЕРНУЛ КАК БЫЛО)
 # ============================================================
-# Замените на путь к вашему новому очищенному файлу или опубликованному CSV
-DEFAULT_CSV_URL = "dashboard_source_clean.csv" 
+DEFAULT_CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vQwCe2ojZU0gGMQ3U1ob4YDxhZW16FTeuOUCSOEj7jCDyTb6TyVTm21wwrWE62MWgr50Bglz4Ixw3E8/pub?output=csv"
 
 # ============================================================
 # ФИКСИРОВАННАЯ ЦВЕТОВАЯ ПАЛИТРА ПЛОЩАДОК
@@ -98,44 +97,41 @@ def clean_number(val):
 @st.cache_data(ttl=300)
 def load_data(url):
     try:
-        df = pd.read_csv(url, encoding='utf-8-sig', sep=';', engine='python')
+        df = pd.read_csv(url, encoding='utf-8', sep=None, engine='python')
         
-        # Приведение названий колонок к стандарту
-        col_mapping = {}
-        for c in df.columns:
-            cl = str(c).strip().lower()
-            if any(x in cl for x in ['дата', 'день', 'date', 'операционный']):
-                col_mapping['date'] = c
-            if any(x in cl for x in ['логин', 'login', 'фио', 'сотрудник']):
-                col_mapping['login'] = c
-            if any(x in cl for x in ['сумма', 'cost', 'выручка']):
-                col_mapping['sum'] = c
-            if any(x in cl for x in ['производ', 'perf', '%', 'отношение']):
-                col_mapping['prod'] = c
-            if any(x in cl for x in ['площадк', 'object', 'site']):
-                col_mapping['platform'] = c
+        # Если файл открылся как одна колонка, пробуем разделитель ;
+        if len(df.columns) == 1:
+             df = pd.read_csv(url, encoding='utf-8', sep=';')
         
-        required = ['date', 'login', 'sum', 'prod', 'platform']
-        missing = [k for k in required if k not in col_mapping]
-        if missing:
-            st.error(f"Не найдены колонки: {missing}")
+        first_col = df.iloc[:, 0].astype(str).str.strip().str.lower()
+        garbage_mask = (
+            first_col.isin(['операционный день', 'login', 'сумма', 'производ', 'площадка', '']) | 
+            first_col.str.startswith('---')
+        )
+        df = df[~garbage_mask].copy()
+        
+        if len(df.columns) >= 5:
+            df = df.iloc[:, :5].copy()
+            df.columns = ["date", "login", "sum", "production", "platform"]
+        else:
+            st.error(f"Недостаточно колонок: {len(df.columns)}")
             return None, None
             
-        df_work = pd.DataFrame({
-            'date': df[col_mapping['date']].apply(parse_date),
-            'login': df[col_mapping['login']].astype(str).str.strip(),
-            'sum': pd.to_numeric(df[col_mapping['sum']], errors='coerce').fillna(0),
-            'production': pd.to_numeric(df[col_mapping['prod']], errors='coerce'),
-            'platform': df[col_mapping['platform']].astype(str).str.strip()
-        })
+        df["date"] = df["date"].apply(parse_date)
+        df = df.dropna(subset=["date"])
+        df["sum"] = df["sum"].apply(clean_number)
+        df["production"] = df["production"].apply(clean_number)
+        df["platform"] = df["platform"].astype(str).str.strip()
+        df = df[df["platform"] != "nan"]
         
-        df_work = df_work.dropna(subset=["date"])
-        df_work = df_work[df_work["platform"] != "nan"].copy()
+        # АГРЕГАЦИЯ: Схлопываем транзакции в одну строку на сотрудника за день
+        # Это критически важно для корректного расчета среднего
+        df_agg = df.groupby(["date", "login", "platform"], as_index=False).agg(
+            sum=("sum", "sum"),
+            production=("production", "mean")  # mean() автоматически игнорирует NaN, но учитывает 0
+        ).copy()
         
-        # ВАЖНО: Мы НЕ делаем groupby здесь, так как данные уже агрегированы
-        # Одна строка = один сотрудник за один день
-        
-        return df_work, df_work.copy()
+        return df, df_agg
         
     except Exception as e:
         st.error(f"Ошибка загрузки: {e}")
@@ -263,7 +259,7 @@ total_sum = df_filtered["sum"].sum()
 total_employees = df_filtered["login"].nunique()
 total_records = len(df_filtered)
 
-# Прямой расчет среднего по уникальным сотрудникам
+# Прямой расчет среднего по уникальным сотрудникам (так как данные уже агрегированы)
 avg_production = 0.0
 if total_employees > 0:
     avg_production = df_filtered.groupby("login")["production"].mean().mean()
@@ -279,7 +275,7 @@ st.markdown("---")
 # ============================================================
 st.subheader("🏢 Средний производ по площадкам")
 
-# Прямой расчет среднего по площадке (данные уже агрегированы)
+# Прямой расчет среднего по площадке (данные уже агрегированы в load_data)
 platform_stats = df_filtered.groupby("platform").agg(
     avg_production=("production", "mean"),
     employees=("login", "nunique"),
@@ -535,4 +531,4 @@ with st.expander("Показать все данные"):
 # ФУТЕР
 # ============================================================
 st.markdown("---")
-st.caption("Дашборд обновляется автоматически при изменении данных в источнике.")
+st.caption("Дашборд обновляется автоматически при изменении данных в Google Таблице (кэш 5 минут).")
