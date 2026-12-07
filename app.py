@@ -17,7 +17,6 @@ st.markdown("---")
 
 # ============================================================
 # ВШИТАЯ ССЫЛКА НА ДАННЫЕ
-# УБЕДИТЕСЬ, ЧТО ЭТО ССЫЛКА НА ВАШУ ОБНОВЛЕННУЮ ТАБЛИЦУ
 # ============================================================
 DEFAULT_CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vQwCe2ojZU0gGMQ3U1ob4YDxhZW16FTeuOUCSOEj7jCDyTb6TyVTm21wwrWE62MWgr50Bglz4Ixw3E8/pub?output=csv"
 
@@ -26,8 +25,8 @@ DEFAULT_CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vQwCe2ojZU0gG
 # ============================================================
 PLATFORM_COLORS = {
     # Ламода — неоновые
-    "Ламода Быково":     "#00BFFF",   # ⚡ Electric Blue
-    "Ламода Софьино":    "#FF1493",   # 💖 Deep Pink
+    "Ламода Быково":     "#00BFFF",   
+    "Ламода Софьино":    "#FF1493",   
     # Яндекс площадки
     "Софьино":           "#1E90FF",   
     "Дзержинский":       "#FF4500",   
@@ -95,7 +94,7 @@ def clean_number(val):
 # ============================================================
 # ФУНКЦИЯ ЗАГРУЗКИ ДАННЫХ (ИСПРАВЛЕННАЯ)
 # ============================================================
-@st.cache_data(ttl=60)  # Кэш на 1 минуту для быстрого обновления
+@st.cache_data(ttl=60)
 def load_data(url):
     try:
         df = pd.read_csv(url, encoding='utf-8', sep=None, engine='python')
@@ -125,13 +124,10 @@ def load_data(url):
         df["platform"] = df["platform"].astype(str).str.strip()
         df = df[df["platform"] != "nan"]
         
-        # === ИСПРАВЛЕНИЕ: Заменяем технические нули на NaN ===
-        # Пустые ячейки из Excel, превратившиеся в 0 при экспорте, 
-        # теперь будут игнорироваться при расчете среднего (.mean())
+        # === КРИТИЧЕСКОЕ ИСПРАВЛЕНИЕ ===
+        # Заменяем технические нули (бывшие пустые ячейки) на NaN.
+        # Это заставляет .mean() игнорировать их, как делает Excel.
         df.loc[df["production"] == 0, "production"] = pd.NA
-        
-        # ВАЖНО: Мы НЕ делаем groupby здесь, так как данные уже агрегированы
-        # Одна строка = один сотрудник за один день
         
         return df
         
@@ -150,10 +146,9 @@ if df_raw is None:
     st.error("Не удалось загрузить данные")
     st.stop()
 
-# Создаём копию для фильтрации
 df = df_raw.copy()
 
-# Создаём карту цветов на основе реальных данных + фолбэк
+# Создаём карту цветов
 ALL_PLATFORMS = sorted(df["platform"].unique())
 FALLBACK_PALETTE = [
     "#34495E", "#95A5A6", "#D35400", "#16A085", 
@@ -165,7 +160,6 @@ for i, p in enumerate(ALL_PLATFORMS):
 
 # ============================================================
 # КОРРЕКТИРОВКА ДАННЫХ ПО ЛАМОДЕ (×2)
-# Только сумма, производство не трогаем!
 # ============================================================
 LAMODA_PLATFORMS = ["Ламода Софьино", "Ламода Быково"]
 CORRECTION_FACTOR = 2.0
@@ -241,7 +235,6 @@ selected_logins = st.sidebar.multiselect(
     default=filtered_logins
 )
 
-# Применяем фильтры
 df_filtered = df[
     (df["date"] >= pd.to_datetime(start_date)) &
     (df["date"] <= pd.to_datetime(end_date)) &
@@ -261,7 +254,7 @@ total_sum = df_filtered["sum"].sum()
 total_employees = df_filtered["login"].nunique()
 total_records = len(df_filtered)
 
-# Прямой расчет среднего по уникальным сотрудникам
+# Расчет среднего по уникальным сотрудникам (игнорируя NaN)
 avg_production = 0.0
 if total_employees > 0:
     avg_production = df_filtered.groupby("login")["production"].mean().mean()
@@ -277,7 +270,6 @@ st.markdown("---")
 # ============================================================
 st.subheader("🏢 Средний производ по площадкам")
 
-# Прямой расчет среднего по площадке
 platform_stats = df_filtered.groupby("platform").agg(
     avg_production=("production", "mean"),
     employees=("login", "nunique"),
@@ -305,7 +297,6 @@ st.plotly_chart(fig_platform, use_container_width=True)
 # ============================================================
 st.subheader("📅 Динамика среднего производства по дням")
 
-# Прямой расчет среднего по дню и площадке
 daily_platform = df_filtered.groupby(["date", "platform"])["production"].mean().reset_index()
 daily_platform["production_pct"] = daily_platform["production"] * 100
 
