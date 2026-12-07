@@ -93,11 +93,9 @@ def clean_number(val):
         return 0.0
 
 # ============================================================
-# ФУНКЦИЯ ЗАГРУЗКИ ДАННЫХ (МАКСИМАЛЬНО ПРОСТАЯ)
-# Так как данные уже агрегированы, мы просто читаем и чистим их.
-# Никаких groupby при загрузке!
+# ФУНКЦИЯ ЗАГРУЗКИ ДАННЫХ (ИСПРАВЛЕННАЯ)
 # ============================================================
-@st.cache_data(ttl=60)  # Кэш на 1 минуту, чтобы быстрее обновлялось после ваших правок
+@st.cache_data(ttl=60)  # Кэш на 1 минуту для быстрого обновления
 def load_data(url):
     try:
         df = pd.read_csv(url, encoding='utf-8', sep=None, engine='python')
@@ -127,8 +125,13 @@ def load_data(url):
         df["platform"] = df["platform"].astype(str).str.strip()
         df = df[df["platform"] != "nan"]
         
-        # ВАЖНО: Мы НЕ делаем groupby здесь. Данные уже готовы.
-        # Одна строка = один сотрудник за один день.
+        # === ИСПРАВЛЕНИЕ: Заменяем технические нули на NaN ===
+        # Пустые ячейки из Excel, превратившиеся в 0 при экспорте, 
+        # теперь будут игнорироваться при расчете среднего (.mean())
+        df.loc[df["production"] == 0, "production"] = pd.NA
+        
+        # ВАЖНО: Мы НЕ делаем groupby здесь, так как данные уже агрегированы
+        # Одна строка = один сотрудник за один день
         
         return df
         
@@ -259,7 +262,6 @@ total_employees = df_filtered["login"].nunique()
 total_records = len(df_filtered)
 
 # Прямой расчет среднего по уникальным сотрудникам
-# Так как данные агрегированы, mean() по login даст точный результат как в Excel
 avg_production = 0.0
 if total_employees > 0:
     avg_production = df_filtered.groupby("login")["production"].mean().mean()
