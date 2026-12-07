@@ -301,12 +301,16 @@ fig_platform.update_traces(texttemplate="%{text:.1f}%", textposition="outside")
 fig_platform.update_layout(showlegend=False, height=400, xaxis_title="Производ (%)")
 st.plotly_chart(fig_platform, use_container_width=True)
 
-# ============================================================
-# БЛОК 3: ДИНАМИКА ПО ДНЯМ
-# ============================================================
+# БЛОК 3: ДИНАМИКА ПО ДНЯМ (ИСПРАВЛЕННЫЙ)
 st.subheader("📅 Динамика среднего производства по дням")
 
-daily_platform = df_filtered.groupby(["date", "platform"])["production"].mean().reset_index()
+# Сначала считаем средний производ ДЛЯ КАЖДОГО СОТРУДНИКА в каждый день
+# Это устраняет влияние разного количества транзакций/строк на одного человека
+employee_daily_prod = df_filtered.groupby(["date", "platform", "login"])["production"].mean().reset_index()
+
+# Теперь считаем среднее по площадке, усредняя уже личные показатели сотрудников
+daily_platform = employee_daily_prod.groupby(["date", "platform"])["production"].mean().reset_index()
+
 daily_platform["production_pct"] = daily_platform["production"] * 100
 
 fig_daily = px.line(
