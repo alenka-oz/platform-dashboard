@@ -22,18 +22,19 @@ DEFAULT_CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vQwCe2ojZU0gG
 
 # ============================================================
 # ФИКСИРОВАННАЯ ЦВЕТОВАЯ ПАЛИТРА ПЛОЩАДОК
+# ВАЖНО: Названия должны точно совпадать с данными (включая пробелы)
 # ============================================================
 PLATFORM_COLORS = {
     # Ламода — неоновые
-    "Ламода Быково ":     "#00BFFF ",   # ⚡ Electric Blue (яркий голубой)
-    "Ламода Софьино ":    "#FF1493 ",   # 💖 Deep Pink (неоновый розовый)
+    "Ламода Быково ":     "#00BFFF",   # ⚡ Electric Blue
+    "Ламода Софьино ":    "#FF1493",   # 💖 Deep Pink
     # Яндекс площадки — неоновые
-    "Софьино ":           "#1E90FF ",   # 🔵 Dodger Blue (электрик)
-    "Дзержинский ":       "#FF4500 ",   # 🔴 Orange Red (яркий коралл)
-    "Тарный ":            "#32CD32 ",   # 🟢 Lime Green (неоновый зелёный)
-    "Кувекино ":          "#FFA500 ",   # 🟠 Orange (насыщенный оранжевый)
-    "Домодедово ":        "#B026FF ",   # 🟣 Neon Purple (неоновый фиолетовый)
-    "Грибки ":            "#00CED1 ",   # 🩵 Dark Turquoise (яркая бирюза)
+    "Софьино ":           "#1E90FF",   # 🔵 Dodger Blue
+    "Дзержинский ":       "#FF4500",   # 🔴 Orange Red
+    "Тарный ":            "#32CD32",   # 🟢 Lime Green
+    "Кувекино ":          "#FFA500",   # 🟠 Orange
+    "Домодедово ":        "#B026FF",   # 🟣 Neon Purple
+    "Грибки ":            "#00CED1",   # 🩵 Dark Turquoise
 }
 
 # ============================================================
@@ -89,7 +90,7 @@ def clean_number(val):
         return 0.0
 
 # ============================================================
-# ФУНКЦИЯ ЗАГРУЗКИ ДАННЫХ
+# ФУНКЦИЯ ЗАГРУЗКИ И АГРЕГАЦИИ ДАННЫХ
 # ============================================================
 @st.cache_data(ttl=300)
 def load_data(url):
@@ -119,8 +120,8 @@ def load_data(url):
         df["platform"] = df["platform"].astype(str).str.strip()
         df = df[df["platform"] != "nan"]
         
-        # ИСПРАВЛЕНИЕ: Исключаем нули при расчете среднего производства сотрудника
-        # x[x > 0] берет только положительные значения, игнорируя NaN и 0
+        # ИСПРАВЛЕНИЕ 1: Исключаем нули при расчете личного производства сотрудника
+        # x[x > 0] берет только положительные значения. Если их нет -> 0.0
         df_agg = df.groupby(["date", "login", "platform"], as_index=False).agg(
             sum=("sum", "sum"),
             production=("production", lambda x: x[x > 0].mean() if len(x[x > 0]) > 0 else 0.0)
@@ -138,21 +139,22 @@ def load_data(url):
 # ============================================================
 df_raw, df_agg = load_data(DEFAULT_CSV_URL)
 
-# Создаём универсальную карту цветов на основе реальных площадок из данных
-ALL_PLATFORMS = sorted(df_agg["platform"].unique())
-FALLBACK_PALETTE = [ "#34495E ",  "#95A5A6 ",  "#D35400 ",  "#16A085 ",  "#C0392B ",  "#2980B9 ",  "#E67E22 ",  "#1ABC9C "]
-COLOR_MAP = {}
-for i, p in enumerate(ALL_PLATFORMS):
-    COLOR_MAP[p] = PLATFORM_COLORS.get(p, FALLBACK_PALETTE[i % len(FALLBACK_PALETTE)])
-
 if df_raw is None or df_agg is None:
     st.error("Не удалось загрузить данные")
     st.stop()
 
+# Создаём карту цветов на основе реальных данных + фолбэк
+ALL_PLATFORMS = sorted(df_agg["platform"].unique())
+FALLBACK_PALETTE = [
+    "#34495E", "#95A5A6", "#D35400", "#16A085", 
+    "#C0392B", "#2980B9", "#E67E22", "#1ABC9C"
+]
+COLOR_MAP = {}
+for i, p in enumerate(ALL_PLATFORMS):
+    COLOR_MAP[p] = PLATFORM_COLORS.get(p, FALLBACK_PALETTE[i % len(FALLBACK_PALETTE)])
+
 # ============================================================
 # КОРРЕКТИРОВКА ДАННЫХ ПО ЛАМОДЕ (×2)
-# Данные по Ламоде загружены с коэффициентом 0.5,
-# поэтому умножаем суммы на 2. Производ не трогаем.
 # ============================================================
 LAMODA_PLATFORMS = ["Ламода Софьино", "Ламода Быково"]
 CORRECTION_FACTOR = 2.0
@@ -250,9 +252,11 @@ total_sum = df_filtered["sum"].sum()
 total_employees = df_filtered["login"].nunique()
 total_records = len(df_filtered)
 
-# ИСПРАВЛЕНИЕ: Расчет среднего производства через группировку по сотрудникам
-# Это дает тот же результат, что и AVERAGE в Excel по уникальным логинам
-avg_production = df_filtered.groupby("login")["production"].mean().mean() if total_employees > 0 else 0
+# ИСПРАВЛЕНИЕ 2: Средний производ считаем через группировку по логину
+# Это исключает влияние разного кол-ва строк на человека и дает результат как в Excel
+avg_production = 0.0
+if total_employees > 0:
+    avg_production = df_filtered.groupby("login")["production"].mean().mean()
 
 col1.metric("💰 Общая сумма", f"{total_sum:,.0f} ₽")
 col2.metric("📈 Средний производ", f"{avg_production * 100:.1f}%")
@@ -265,9 +269,7 @@ st.markdown("---")
 # ============================================================
 st.subheader("🏢 Средний производ по площадкам")
 
-# ИСПРАВЛЕНИЕ: Сначала считаем средний % для каждого сотрудника,
-# затем усредняем эти значения по площадке. Это исключает влияние
-# разного количества строк/транзакций на одного человека.
+# ИСПРАВЛЕНИЕ 3: Сначала средний % по сотруднику, потом по площадке
 employee_avg = df_filtered.groupby(["platform", "login"])["production"].mean().reset_index()
 
 platform_stats = employee_avg.groupby("platform").agg(
@@ -275,7 +277,7 @@ platform_stats = employee_avg.groupby("platform").agg(
     employees=("login", "nunique")
 ).reset_index().sort_values("avg_production", ascending=True)
 
-# Для графика суммы используем исходные данные (без изменения логики суммы)
+# Для графика суммы используем исходные агрегированные данные
 platform_sums = df_filtered.groupby("platform")["sum"].sum().reset_index()
 platform_stats = platform_stats.merge(platform_sums, on="platform", how="left")
 
@@ -289,7 +291,7 @@ fig_platform = px.bar(
     color="platform",
     text="avg_production_pct",
     title="Средний производ по площадкам (%)",
-    color_discrete_map=PLATFORM_COLORS
+    color_discrete_map=PLATFORM_COLORS  # Теперь цвета подхватятся корректно
 )
 fig_platform.update_traces(texttemplate="%{text:.1f}%", textposition="outside")
 fig_platform.update_layout(showlegend=False, height=400, xaxis_title="Производ (%)")
@@ -300,8 +302,8 @@ st.plotly_chart(fig_platform, use_container_width=True)
 # ============================================================
 st.subheader("📅 Динамика среднего производства по дням")
 
-# ИСПРАВЛЕНИЕ: Явная двухэтапная агрегация для исключения влияния объема транзакций
-# 1. Средний % каждого сотрудника в каждый день
+# ИСПРАВЛЕНИЕ 4: Явная двухэтапная агрегация для исключения влияния объема транзакций
+# 1. Средний % каждого сотрудника в каждый день (уже очищен от нулей на этапе load_data)
 emp_daily = df_filtered.groupby(["date", "platform", "login"])["production"].mean().reset_index()
 # 2. Среднее по площадке (усреднение личных показателей сотрудников)
 daily_platform = emp_daily.groupby(["date", "platform"])["production"].mean().reset_index()
@@ -320,7 +322,9 @@ fig_daily = px.line(
 fig_daily.update_layout(height=450, yaxis_title="Производ (%)")
 st.plotly_chart(fig_daily, use_container_width=True)
 
+# ============================================================
 # БЛОК 4: РАСПРЕДЕЛЕНИЕ СУММЫ И СОТРУДНИКОВ
+# ============================================================
 col_left, col_right = st.columns(2)
 with col_left:
     st.subheader("💵 Доля площадок в общей сумме")
@@ -351,29 +355,27 @@ with col_right:
     fig_bar_emp.update_layout(showlegend=False)
     st.plotly_chart(fig_bar_emp, use_container_width=True)
 
-# БЛОК 4.5: СРЕДНИЙ ДНЕВНОЙ ЗАРАБОТОК НА СОТРУДНИКА ПО ПЛОЩАДКАМ
+# ============================================================
+# БЛОК 4.5: СРЕДНИЙ ДНЕВНОЙ ЗАРАБОТОК НА СОТРУДНИКА
+# ============================================================
 st.subheader("💼 Средний дневной заработок на сотрудника по площадкам")
 
-# Шаг 1: считаем по каждому логину — сумма и количество отработанных дней
 employee_daily = df_filtered.groupby(["login", "platform"]).agg(
     total_sum=("sum", "sum"),
     days_worked=("date", "nunique")
 ).reset_index()
 
-# Шаг 2: дневной заработок каждого сотрудника
 employee_daily["daily_earnings"] = employee_daily.apply(
     lambda row: row["total_sum"] / row["days_worked"] if row["days_worked"] > 0 else 0,
     axis=1
 )
 
-# Шаг 3: среднее по площадке (среднее дневных заработков её сотрудников)
 platform_daily = employee_daily.groupby("platform").agg(
     avg_daily_earnings=("daily_earnings", "mean"),
     employees=("login", "nunique"),
     total_days=("days_worked", "sum")
 ).reset_index().sort_values("avg_daily_earnings", ascending=False)
 
-# График
 fig_earnings = px.bar(
     platform_daily,
     x="avg_daily_earnings",
@@ -383,10 +385,7 @@ fig_earnings = px.bar(
     text="avg_daily_earnings",
     title="Средний дневной заработок на одного сотрудника (₽/день)",
     color_discrete_map=PLATFORM_COLORS,
-    labels={
-        "avg_daily_earnings": "₽ в день на сотрудника",
-        "platform": "Площадка"
-    }
+    labels={"avg_daily_earnings": "₽ в день на сотрудника", "platform": "Площадка"}
 )
 fig_earnings.update_traces(
     texttemplate="%{text:,.0f} ₽",
@@ -400,8 +399,7 @@ fig_earnings.update_traces(
     customdata=platform_daily[["employees", "total_days"]].values
 )
 fig_earnings.update_layout(
-    showlegend=False,
-    height=400,
+    showlegend=False, height=400,
     xaxis_title="Средний дневной заработок на сотрудника (₽/день)",
     yaxis={"categoryorder": "total ascending"}
 )
@@ -430,7 +428,7 @@ fig_scatter.update_layout(height=500, yaxis_title="Производ (%)")
 st.plotly_chart(fig_scatter, use_container_width=True)
 
 # ============================================================
-# БЛОК 5.5: КОНЦЕНТРАЦИЯ ВЫРУЧКИ (РИСК ЗАВИСИМОСТИ ОТ «ЗВЁЗД»)
+# БЛОК 5.5: КОНЦЕНТРАЦИЯ ВЫРУЧКИ
 # ============================================================
 st.subheader("⚖️ Концентрация выручки: доля топ-20% сотрудников")
 st.markdown(
@@ -438,67 +436,42 @@ st.markdown(
     "Высокое значение (>65%) означает риск: уход ключевых людей сильно ударит по результатам."
 )
 
-# 1. Считаем сумму по каждому сотруднику на каждой площадке (на основе отфильтрованных данных)
 emp_sums = df_filtered.groupby(["platform", "login"])["sum"].sum().reset_index()
 concentration_data = []
 
 for platform, group in emp_sums.groupby("platform"):
     total_emp = len(group)
-    if total_emp == 0:
-        continue
+    if total_emp == 0: continue
     
-    # Сортируем сотрудников по убыванию суммы (от самых результативных к остальным)
     group_sorted = group.sort_values("sum", ascending=False)
-    
-    # Считаем кумулятивную (накопительную) сумму
     group_sorted["cumsum"] = group_sorted["sum"].cumsum()
     total_platform_sum = group_sorted["sum"].sum()
     
-    # Сколько человек составляют топ-20% (минимум 1 человек, чтобы не было 0)
     top_20_count = max(1, round(total_emp * 0.2))
-    
-    # Доля выручки, которую приносит этот топ-20%
     top_20_revenue = group_sorted.iloc[:top_20_count]["cumsum"].max()
     top_20_revenue_share_pct = (top_20_revenue / total_platform_sum * 100) if total_platform_sum > 0 else 0
     
-    # Оценка уровня риска
-    if top_20_revenue_share_pct > 65:
-        risk = "🔴 Высокий"
-    elif top_20_revenue_share_pct > 50:
-        risk = "🟡 Средний"
-    else:
-        risk = "🟢 Низкий (равномерная нагрузка)"
+    if top_20_revenue_share_pct > 65: risk = "🔴 Высокий"
+    elif top_20_revenue_share_pct > 50: risk = "🟡 Средний"
+    else: risk = "🟢 Низкий (равномерная нагрузка)"
         
     concentration_data.append({
-        "platform": platform,
-        "total_employees": total_emp,
-        "top_20_count": top_20_count,
-        "top_20_revenue_share_pct": top_20_revenue_share_pct,
+        "platform": platform, "total_employees": total_emp,
+        "top_20_count": top_20_count, "top_20_revenue_share_pct": top_20_revenue_share_pct,
         "risk_level": risk
     })
 
-# Создаем датафрейм и сортируем от самых рискованных к стабильным
 conc_df = pd.DataFrame(concentration_data).sort_values("top_20_revenue_share_pct", ascending=False)
 
-# === ГРАФИК ===
 fig_conc = px.bar(
-    conc_df,
-    x="top_20_revenue_share_pct",
-    y="platform",
-    orientation="h",
-    color="platform",
-    text="top_20_revenue_share_pct",
+    conc_df, x="top_20_revenue_share_pct", y="platform", orientation="h",
+    color="platform", text="top_20_revenue_share_pct",
     title="Доля выручки, которую генерируют лучшие 20% сотрудников",
     color_discrete_map=PLATFORM_COLORS,
-    hover_data={
-        "total_employees": "Всего сотрудников",
-        "top_20_count": "Человек в топ-20%",
-        "risk_level": True
-    }
+    hover_data={"total_employees": "Всего сотрудников", "top_20_count": "Человек в топ-20%", "risk_level": True}
 )
 fig_conc.update_traces(
-    texttemplate="%{text:.1f}%",
-    textposition="outside",
+    texttemplate="%{text:.1f}%", textposition="outside",
     hovertemplate=(
         "<b>%{y}</b><br>"
         "Доля выручки топ-20%: %{x:.1f}%<br>"
@@ -507,21 +480,8 @@ fig_conc.update_traces(
         "Риск: %{customdata[2]}<extra></extra>"
     )
 )
-
-# Добавляем вертикальную линию-порог (65% - зона высокого риска)
-fig_conc.add_vline(
-    x=65,
-    line_dash="dash",
-    line_color="red",
-    annotation_text="Зона высокого риска (>65%)",
-    annotation_position="top right"
-)
-fig_conc.update_layout(
-    showlegend=False,
-    height=400,
-    xaxis_title="Доля выручки топ-20% (%)",
-    xaxis=dict(range=[0, 100])  # Фиксируем шкалу от 0 до 100% для наглядности
-)
+fig_conc.add_vline(x=65, line_dash="dash", line_color="red", annotation_text="Зона высокого риска (>65%)", annotation_position="top right")
+fig_conc.update_layout(showlegend=False, height=400, xaxis_title="Доля выручки топ-20% (%)", xaxis=dict(range=[0, 100]))
 st.plotly_chart(fig_conc, use_container_width=True)
 
 # ============================================================
