@@ -16,7 +16,7 @@ st.title("📊 Дашборд по площадкам и сотрудникам"
 st.markdown("---")
 
 # ============================================================
-# ВШИТАЯ ССЫЛКА НА ДАННЫЕ (ВЕРНУЛ КАК БЫЛО)
+# ВШИТАЯ ССЫЛКА НА ДАННЫЕ
 # ============================================================
 DEFAULT_CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vQwCe2ojZU0gGMQ3U1ob4YDxhZW16FTeuOUCSOEj7jCDyTb6TyVTm21wwrWE62MWgr50Bglz4Ixw3E8/pub?output=csv"
 
@@ -92,7 +92,7 @@ def clean_number(val):
         return 0.0
 
 # ============================================================
-# ФУНКЦИЯ ЗАГРУЗКИ ДАННЫХ
+# ФУНКЦИЯ ЗАГРУЗКИ ДАННЫХ (УПРОЩЕННАЯ ДЛЯ ЧИСТЫХ ДАННЫХ)
 # ============================================================
 @st.cache_data(ttl=300)
 def load_data(url):
@@ -124,14 +124,10 @@ def load_data(url):
         df["platform"] = df["platform"].astype(str).str.strip()
         df = df[df["platform"] != "nan"]
         
-        # АГРЕГАЦИЯ: Схлопываем транзакции в одну строку на сотрудника за день
-        # Это критически важно для корректного расчета среднего
-        df_agg = df.groupby(["date", "login", "platform"], as_index=False).agg(
-            sum=("sum", "sum"),
-            production=("production", "mean")  # mean() автоматически игнорирует NaN, но учитывает 0
-        ).copy()
+        # ВАЖНО: Мы НЕ делаем groupby здесь, так как данные уже агрегированы
+        # Одна строка = один сотрудник за один день
         
-        return df, df_agg
+        return df, df.copy()
         
     except Exception as e:
         st.error(f"Ошибка загрузки: {e}")
